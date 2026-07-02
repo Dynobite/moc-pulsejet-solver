@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.pytest_cache/
+
+# generated outputs (run main.py to reproduce these locally)
+*.png
+*.mp4
+
+# docs/ gif IS tracked — it's the README hero image
+# (regenerate with: python main.py --animate-summary --animate-out docs/wave_summary.gif --animate-stride 4)
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
