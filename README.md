@@ -1,5 +1,7 @@
 # MOC Solver for Valveless Pulsejet Engines
 
+[![CI](https://github.com/Dynobite/moc-pulsejet-solver/actions/workflows/ci.yml/badge.svg)](https://github.com/Dynobite/moc-pulsejet-solver/actions/workflows/ci.yml)
+
 A Python port of a 1D unsteady compressible-flow solver originally developed for
 a PhD thesis on resonance-driven combustion in **valveless pulsejet engines with
 aerodynamic valves** (2003, MATLAB). The solver uses the **Method of Characteristics
