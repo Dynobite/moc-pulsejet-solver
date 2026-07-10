@@ -7,7 +7,7 @@
 
 > **A high-performance 1D gas-dynamics solver used as a synthetic data generator for training surrogate ML models (Gradient Boosting, PINNs, FNOs) on gas pipeline pressure and velocity predictions.**
 
-This repository solves a real-world ML problem: **the cold-start problem in industrial predictive analytics**. When sensor infrastructure is expensive or unavailable, you cannot collect enough ground-truth data to train ML models. This solver generates physically accurate synthetic time-series datasets that can substitute for real measurements — the exact approach used at **АО Мосгаз** for predictive modelling of technological gas losses.
+This repository solves a real-world ML problem: **the cold-start problem in industrial predictive analytics**. When sensor infrastructure is expensive or unavailable, you cannot collect enough ground-truth data to train ML models. This solver generates physically accurate synthetic time-series datasets that can substitute for real measurements — the exact approach used at **JSC Mosgaz** for predictive modelling of technological gas losses.
 
 ---
 
@@ -137,7 +137,7 @@ The modelled system is a valveless pulsejet engine:
 
 ## PIML Context — Why Synthetic Data Works Here
 
-Physics-Informed ML (PIML) is the strategy of using physics simulators to generate training data where real measurements are impractical. This approach was used at **АО Мосгаз** for Predictive Maintenance of gas pipeline infrastructure:
+Physics-Informed ML (PIML) is the strategy of using physics simulators to generate training data where real measurements are impractical. This approach was used at **JSC Mosgaz** for safe exhaust gas line flow prediction and Predictive Maintenance of gas pipeline infrastructure:
 
 1. **No sensors** → CFD/MOC simulation generates pressure time-series
 2. **Synthetic dataset** → train XGBoost / gradient boosting surrogate
@@ -149,7 +149,7 @@ The MOC solver here is the **data generation step** in that pipeline. It can be 
 
 ## Physics Upgrades (Rev 6)
 
-Rev 6 adds two optional physics layers on top of the original frictionless, adiabatic solver. Defaults reproduce the original pulsejet behaviour exactly (backward-compatible).
+Rev 6 adds two optional physics layers on top of the original frictionless, adiabatic solver. Due to NDA restriction Defaults reproduce the original pulsejet behaviour exactly (backward-compatible).
 
 | Parameter | Options | Use case |
 |---|---|---|
