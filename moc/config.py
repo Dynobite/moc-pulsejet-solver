@@ -3,8 +3,19 @@ Simulation configuration.
 
 This replaces the MATLAB `global` block at the top of MESH.m.
 All physical constants and numerical-method tolerances live here.
+
+Physics upgrades (Stage 5):
+    friction_model : "none" (default, original pulsejet behaviour),
+                     "quasi_steady" (Darcy-Weisbach + Churchill 1977),
+                     "brunone"      (quasi-steady + Brunone-Vitkovský IAB)
+    heat_model     : "none"       (adiabatic, original),
+                     "isothermal" (T = T_ambient everywhere — best for
+                                   buried low-ΔT distribution networks),
+                     "newtonian"  (lumped U_wall coefficient)
+
+Defaults reproduce the original pulsejet solver behaviour exactly.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -44,6 +55,43 @@ class Config:
     Rini: float = 1.19
     Uini: float = 1.0e-4
 
+    # Initial combustion-chamber overpressure ratio.
+    # Pcc_ratio = 1.0  →  flat initial conditions (original behaviour, engine never starts)
+    # Pcc_ratio = 1.2  →  20% overpressure in CC at t=0, representing the ignition pulse
+    #                      that kicks the engine into its first cycle.
+    # The CC region spans k=1 .. k_cc where k_cc = round((Lak + Lcc) / dX).
+    # Pressure and density are raised proportionally (same temperature, ideal gas).
+    # Acoustic estimate: peak dU ~ (Pcc_ratio-1)*Pa / (Ra*a) ;  M ~ dU/a
+    #   ratio=1.1 → dU~25 m/s, M~0.08  (gentle)
+    #   ratio=1.2 → dU~51 m/s, M~0.15  (realistic pulsejet)
+    #   ratio=1.5 → dU~127 m/s, M~0.38 (strong ignition pulse)
+    Pcc_ratio: float = 1.0
+
+    # ------------------------------------------------------------------ #
+    # Physics upgrades — defaults reproduce the original adiabatic,
+    # frictionless pulsejet behaviour (backward-compatible).
+    # ------------------------------------------------------------------ #
+
+    # -- Friction model --
+    friction_model: str = "none"
+    # "none"          — frictionless (original PhD model)
+    # "quasi_steady"  — Darcy-Weisbach with Churchill (1977) friction factor
+    # "brunone"       — quasi-steady + Brunone-Vitkovský IAB unsteady correction
+
+    pipe_roughness: float = 5.0e-5   # ε [m] — commercial steel / PE-coated pipe
+    mu_gas: float = 1.1e-5           # dynamic viscosity [Pa·s] — CH4 @ 20°C
+    brunone_k: float = 0.02          # Brunone k_B coefficient (used only if "brunone")
+
+    # -- Heat transfer model --
+    heat_model: str = "none"
+    # "none"        — adiabatic (original PhD model)
+    # "isothermal"  — T = T_ambient everywhere (best for low-ΔT buried networks)
+    # "newtonian"   — lumped overall HTC U_wall [W/m²K]
+
+    U_wall: float = 3.0      # overall wall heat-transfer coefficient [W/m²K]
+                              # typical for buried steel pipe, good soil contact
+    T_ambient: float = 283.0 # ambient / soil temperature [K] (~10°C at 1m depth)
+
     def __post_init__(self):
         ratio = self.L / self.dX
         if abs(ratio - round(ratio)) > 1e-6:
@@ -51,3 +99,10 @@ class Config:
                 f"L/dX must be (close to) an integer, got {ratio!r}. "
                 "This is a hard requirement of the original solver's grid."
             )
+        valid_friction = {"none", "quasi_steady", "brunone"}
+        if self.friction_model not in valid_friction:
+            raise ValueError(f"friction_model must be one of {valid_friction}")
+        valid_heat = {"none", "isothermal", "newtonian"}
+        if self.heat_model not in valid_heat:
+            raise ValueError(f"heat_model must be one of {valid_heat}")
+

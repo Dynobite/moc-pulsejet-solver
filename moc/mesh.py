@@ -160,6 +160,17 @@ def simulate(cfg: Config | None = None, geom: Geometry | None = None,
     Rdat[1:n + 3, 1] = Rini
     Udat[1:n + 3, 1] = Uini
 
+    # Optional ignition overpressure in the combustion-chamber region.
+    # The CC spans k=1..k_cc where k_cc = round((Lak+Lcc)/dX).
+    # Physically: the initial hot charge is already compressed by the ignition event.
+    # Pressure and density are raised proportionally (constant temperature, ideal gas).
+    if cfg.Pcc_ratio != 1.0:
+        k_cc  = int(round((Lak + Lcc) / dX))
+        Pcc   = Pini * cfg.Pcc_ratio
+        Rcc   = Rini * cfg.Pcc_ratio     # ρ ∝ P at constant T (ideal gas)
+        Pdat[1:k_cc + 1, 1] = Pcc
+        Rdat[1:k_cc + 1, 1] = Rcc
+
     n2 = n + 2  # shorthand for "n+2", used constantly below
 
     # ----------------------- main time loop -----------------------

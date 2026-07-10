@@ -76,7 +76,7 @@ pip install -e .
 python main.py --out moc_summary.png --with-geometry
 ```
 
-![Wave animation](docs/wave_summary.gif)
+![Wave animation](docs/wave_summary_realistic.gif)
 
 ### Generate a dataset for ML training (see the notebook)
 
@@ -147,23 +147,52 @@ The MOC solver here is the **data generation step** in that pipeline. It can be 
 
 ---
 
+## Physics Upgrades (Rev 6)
+
+Rev 6 adds two optional physics layers on top of the original frictionless, adiabatic solver. Defaults reproduce the original pulsejet behaviour exactly (backward-compatible).
+
+| Parameter | Options | Use case |
+|---|---|---|
+| `friction_model` | `"none"` (default), `"quasi_steady"`, `"brunone"` | `"quasi_steady"` for gas pipelines; `"brunone"` for multi-cycle validation |
+| `heat_model` | `"none"` (default), `"isothermal"`, `"newtonian"` | `"isothermal"` for buried distribution pipes; `"newtonian"` with `U_wall` for above-ground |
+| `Pcc_ratio` | float ≥ 1.0 (default `1.0`) | Initial combustion chamber overpressure ratio — set to `1.2` for a realistic ignition pulse |
+
+```python
+# Gas pipeline dataset generation with physical losses:
+cfg = Config(
+    friction_model="quasi_steady",  # Darcy-Weisbach + Churchill (1977)
+    heat_model="isothermal",        # T = T_soil — buried pipe
+    T_ambient=283.0,                # 10°C soil temperature
+    pipe_roughness=5e-5,            # commercial steel / PE-coated
+)
+result = simulate(cfg=cfg)
+```
+
+See `PHYSICS_UPGRADE.md` for derivation and validation details.
+
+---
+
 ## Repository Structure
 
 ```
 moc-pulsejet-solver/
 ├── moc/                        # Core solver package
-│   ├── config.py               # Config dataclass — all simulation parameters
+│   ├── config.py               # Config dataclass — all parameters incl. physics upgrades
 │   ├── geometry.py             # Tube geometry definition (A(x) profiles)
 │   ├── mesh.py                 # simulate() — the main MOC integration loop
-│   ├── plotting.py             # Visualisation utilities
-│   └── ...
+│   ├── friction.py             # Wall friction: Darcy-Weisbach + Brunone-Vitkovský IAB
+│   ├── heat_transfer.py        # Wall heat exchange: isothermal & Newtonian models
+│   ├── xt_diagram.py           # x-t characteristic diagram visualisation
+│   └── plotting.py             # Summary plot and animation utilities
 ├── main.py                     # CLI runner
 ├── EDA_and_Data_Generation.ipynb  # ← ML dataset extraction walkthrough
 ├── WALKTHROUGH.md              # Detailed numerical scheme documentation
+├── PHYSICS_UPGRADE.md          # Friction & heat-transfer model derivation
 ├── NEXT_STEPS.md               # Planned extensions (FNO integration, etc.)
 ├── MESH_original.m             # Original MATLAB source (reference)
 ├── docs/
-│   └── wave_summary.gif        # Pressure wave animation
+│   ├── wave_summary_realistic.gif  # Pressure wave animation
+│   └── xt_realistic.png            # x-t diagram
 └── tests/
 ```
 

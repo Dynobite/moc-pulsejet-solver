@@ -36,9 +36,48 @@ add the decorator.
 """
 from __future__ import annotations
 
+import math
 import numpy as np
 
 from .config import Config
+from .friction import churchill_factor, quasi_steady_source, brunone_source, reynolds_number
+from .heat_transfer import newtonian_q, heat_source_T0
+
+
+def _local_diameter(area: float) -> float:
+    """Pipe diameter from cross-sectional area: D = 2·sqrt(A/π)."""
+    return 2.0 * math.sqrt(area / math.pi)
+
+
+def _friction_sources(U: float, R: float, a: float, A: float, cfg: Config,
+                       dt: float,
+                       dU_dt: float = 0.0, dU_dx: float = 0.0
+                       ) -> tuple[float, float]:
+    """Return (delta_TP, delta_TM) for the configured friction model, or (0,0)."""
+    if cfg.friction_model == "none":
+        return 0.0, 0.0
+    D = _local_diameter(A)
+    Re = reynolds_number(U, R, D, cfg.mu_gas)
+    f = churchill_factor(Re, cfg.pipe_roughness, D)
+    if cfg.friction_model == "brunone":
+        return brunone_source(U, R, a, f, D, dt, dU_dt, dU_dx, cfg.brunone_k)
+    return quasi_steady_source(U, R, a, f, D, dt)
+
+
+def _heat_source(P: float, R: float, U: float, ka: float, area_fn, x: float,
+                  cfg: Config, dx_path: float) -> float:
+    """Return delta_T0 for the configured heat model, or 0.0.
+    Computes area lazily — area_fn is only called when heat_model != 'none'.
+    """
+    if cfg.heat_model == "none":
+        return 0.0
+    x_clamped = max(0.0, min(x, cfg.L))   # clamp floating-point boundary overshoot
+    D = _local_diameter(area_fn(x_clamped))
+    if cfg.heat_model == "isothermal":
+        q_vol = newtonian_q(P, R, cfg.Rg, cfg.T_ambient, 1e6, D)
+    else:  # "newtonian"
+        q_vol = newtonian_q(P, R, cfg.Rg, cfg.T_ambient, cfg.U_wall, D)
+    return heat_source_T0(q_vol, ka, U, dx_path)
 
 
 def inter(dQq, U5, P5, R5, U6, P6, R6, U7, P7, R7, X5, X6, X7, cfg: Config, area_fn):
@@ -85,6 +124,8 @@ def inter(dQq, U5, P5, R5, U6, P6, R6, U7, P7, R7, X5, X6, X7, cfg: Config, area
         QP = a1 * R1
         TP = (-R1 * U1 * a1 ** 2 * ((np.log(A4) - np.log(A1)) / (X6 - X1))
               + (ka - 1) * (R1 * U1 * (dQq / dX))) * dt + P1 + a1 * R1 * U1
+        dTP, _ = _friction_sources(U1, R1, a1, A1, cfg, dt)
+        TP += dTP
 
         # --- locate point 2 (C- characteristic) ---
         for itloc in range(ITL):
@@ -106,6 +147,8 @@ def inter(dQq, U5, P5, R5, U6, P6, R6, U7, P7, R7, X5, X6, X7, cfg: Config, area
         QM = a2 * R2
         TM = (-R2 * U2 * a2 ** 2 * ((np.log(A4) - np.log(A2)) / (X6 - X2))
               + (ka - 1) * (R2 * U2 * (dQq / dX))) * dt + P2 - a2 * R2 * U2
+        _, dTM = _friction_sources(U2, R2, a2, A2, cfg, dt)
+        TM += dTM
 
         # --- locate point 3 (path/streak line) ---
         for itloc in range(ITL):
@@ -124,6 +167,7 @@ def inter(dQq, U5, P5, R5, U6, P6, R6, U7, P7, R7, X5, X6, X7, cfg: Config, area
         a3 = (ka * P3 / R3) ** 0.5
         A0 = a3 ** 2
         T0 = (((ka - 1) * (R3 * U3 * (dQq / dX))) / U3) * (X6 - X3) + P3 - (a3 ** 2) * R3
+        T0 += _heat_source(P3, R3, U3, ka, area_fn, X3, cfg, X6 - X3)
 
         K4 = np.array([[1.0, QP, 0.0],
                         [1.0, -QM, 0.0],
@@ -183,6 +227,8 @@ def contact(U5, P5, R5, U3, P3, R3L, R3R, U7, P7, R7, X5, X3, X7, cfg: Config, a
         A1 = area_fn(X1); A4 = area_fn(X4)
         QP = a1 * R1
         TP = -R1 * U1 * a1 ** 2 * ((np.log(A4) - np.log(A1)) / (X4 - X1)) * dt + P1 + a1 * R1 * U1
+        dTP, _ = _friction_sources(U1, R1, a1, A1, cfg, dt)
+        TP += dTP
 
         # --- locate point 2 (C-) ---
         for itloc in range(ITL):
@@ -200,6 +246,8 @@ def contact(U5, P5, R5, U3, P3, R3L, R3R, U7, P7, R7, X5, X3, X7, cfg: Config, a
         A2 = area_fn(X2)
         QM = a2 * R2
         TM = -R2 * U2 * a2 ** 2 * ((np.log(A4) - np.log(A2)) / (X4 - X2)) * dt + P2 - a2 * R2 * U2
+        _, dTM = _friction_sources(U2, R2, a2, A2, cfg, dt)
+        TM += dTM
 
         # --- path lines on each side of the contact surface (3L, 3R) ---
         a0L = (ka * P3 / R3L) ** 0.5
@@ -208,6 +256,10 @@ def contact(U5, P5, R5, U3, P3, R3L, R3R, U7, P7, R7, X5, X3, X7, cfg: Config, a
         a0R = (ka * P3 / R3R) ** 0.5
         A0R = a0R ** 2
         T0R = P3 - (a0R ** 2) * R3R
+        A3 = area_fn(X3)
+        dx_cs = X4 - X3
+        T0L += _heat_source(P3, R3L, U3, ka, area_fn, X3, cfg, dx_cs)
+        T0R += _heat_source(P3, R3R, U3, ka, area_fn, X3, cfg, dx_cs)
 
         K4 = np.array([[1.0, QP, 0.0, 0.0],
                         [1.0, -QM, 0.0, 0.0],
@@ -258,6 +310,8 @@ def open_subin_r(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa, Ra):
         A1 = area_fn(X1); A4 = area_fn(X6)
         QP = a1 * R1
         TP = -R1 * U1 * a1 ** 2 * ((np.log(A4) - np.log(A1)) / (X6 - X1)) * dt + P1 + a1 * R1 * U1
+        dTP, _ = _friction_sources(U1, R1, a1, A1, cfg, dt)
+        TP += dTP
 
         U4 = (TP - P4) / QP
 
@@ -301,6 +355,8 @@ def open_subin_l(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa, Ra):
         A2 = area_fn(X2); A4 = area_fn(X5)
         QM = a2 * R2
         TM = -R2 * U2 * a2 ** 2 * ((np.log(A4) - np.log(A2)) / (X5 - X2)) * dt + P2 - a2 * R2 * U2
+        _, dTM = _friction_sources(U2, R2, a2, A2, cfg, dt)
+        TM += dTM
 
         U4 = (P4 - TM) / QM
 
@@ -345,6 +401,8 @@ def open_subout_l(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa):
         A2 = area_fn(X2); A4 = area_fn(X5)
         QM = a2 * R2
         TM = -R2 * U2 * a2 ** 2 * ((np.log(A4) - np.log(A2)) / (X5 - X2)) * dt + P2 - a2 * R2 * U2
+        _, dTM = _friction_sources(U2, R2, a2, A2, cfg, dt)
+        TM += dTM
 
         for itloc in range(ITL):
             if itcor == 0:
@@ -359,6 +417,7 @@ def open_subout_l(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa):
         a3 = (ka * P3 / R3) ** 0.5
         A0 = a3 ** 2
         T0 = P3 - (a3 ** 2) * R3
+        T0 += _heat_source(P3, R3, U3, ka, area_fn, X3, cfg, X5 - X3)
 
         K4 = np.array([[-QM, 0.0], [0.0, -A0]])
         B4 = np.array([TM - P4, T0 - P4])
@@ -406,6 +465,8 @@ def open_subout_r(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa):
         A1 = area_fn(X1); A4 = area_fn(X6)
         QP = a1 * R1
         TP = -R1 * U1 * a1 ** 2 * ((np.log(A4) - np.log(A1)) / (X6 - X1)) * dt + P1 + a1 * R1 * U1
+        dTP, _ = _friction_sources(U1, R1, a1, A1, cfg, dt)
+        TP += dTP
 
         for itloc in range(ITL):
             if itcor == 0:
@@ -420,6 +481,7 @@ def open_subout_r(U5, P5, R5, U6, P6, R6, X5, X6, cfg: Config, area_fn, Pa):
         a3 = (ka * P3 / R3) ** 0.5
         A0 = a3 ** 2
         T0 = P3 - (a3 ** 2) * R3
+        T0 += _heat_source(P3, R3, U3, ka, area_fn, X3, cfg, X6 - X3)
 
         K4 = np.array([[QP, 0.0], [0.0, -A0]])
         B4 = np.array([TP - P4, T0 - P4])

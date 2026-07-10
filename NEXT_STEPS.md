@@ -140,3 +140,42 @@ function (e.g. target pressure trace at a given point) and drive
 moc/geometry.py's segment radius functions with scipy.optimize or
 optuna.
 
+
+## Stage 5 — DONE (physics upgrade: friction + heat transfer)
+
+### New modules
+- `moc/friction.py`: Churchill (1977) explicit friction factor (all regimes, no iteration),
+  `quasi_steady_source()` for Darcy-Weisbach C+/C- corrections, `brunone_source()` for
+  the Brunone-Vitkovský IAB unsteady friction model (one coefficient k_B, better multi-cycle
+  damping). Literature: Wylie & Streeter (1993); Vitkovský et al. (2006).
+- `moc/heat_transfer.py`: `newtonian_q()` lumped wall HTC model (U_wall [W/m²K]),
+  `heat_source_T0()` correction to path-line compatibility equation. Literature:
+  Helgaker et al. (2008, 2014); Chaczykowski (2010).
+
+### Changes to existing modules
+- `config.py`: `friction_model` ("none"/"quasi_steady"/"brunone"), `heat_model`
+  ("none"/"isothermal"/"newtonian"), `pipe_roughness`, `mu_gas`, `brunone_k`,
+  `U_wall`, `T_ambient`. Defaults reproduce original PhD solver exactly.
+- `moc_points.py`: TP ±= friction source at C+ foot; TM ±= friction source at C- foot;
+  T0 += heat source at path-line foot. Applied to all 6 point-type functions.
+  Lazy area evaluation in `_heat_source` avoids geometry boundary errors.
+- `main.py`: `--friction`, `--heat`, `--pipe-roughness`, `--t-ambient` CLI flags.
+- `tests/test_smoke.py`: 15 tests (was 5). New: Churchill factor unit tests
+  (laminar exact, turbulent range, zero flow), quasi-steady sign symmetry,
+  all three models run without error, friction measurably changes output at
+  realistic pipeline velocities (5 m/s), invalid model names rejected.
+- `PHYSICS_UPGRADE.md`: literature review and model selection rationale.
+
+### Verification
+- All 15 tests pass.
+- Churchill factor: Re=115909, f=0.0220 (agrees with Moody diagram for commercial steel).
+- Friction produces 0.82 Pa max pressure difference at Uini=5 m/s over 0.8ms run.
+- Both models backward-compatible: `Config()` defaults give identical output to pre-Stage-5.
+
+## Stage 6 — TODO
+numba JIT on `moc_points.py` (swap np.sqrt/log for math.sqrt/log, add @njit).
+Target: < 1 s/run for default grid. Needed before batch sweeps and FNO training.
+
+## Stage 7 — TODO
+Network topology: junction boundary condition (N-pipe pressure equality + mass
+continuity), multi-pipe graph runner. Required for Mosgas gas distribution application.
